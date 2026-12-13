@@ -87,7 +87,7 @@
     "@commitlint/cli": "^21.2.1",
     "@commitlint/config-conventional": "^21.2.0",
     "@eslint/js": "^9.39.2",
-    "@fission-ai/openspec": "^1.6.0",
+    "@fission-ai/openspec": "^2.4.1",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/git": "^10.0.1",
     "@storybook/react-native": "^10.4.4",
