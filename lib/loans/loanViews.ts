@@ -676,3 +676,22 @@ export function buildArchivedLoanSummary(loan: Loan, payments: Payment[]): Archi
     archivedAt: loan.updatedAt
   };
 }
+
+/** The amount on a crédito abierto's HISTORIAL DE CICLOS row. */
+export function openCreditCycleAmountLabel(cycle: OpenCreditCycle): string {
+  if (cycle.status === "pending") {
+    // Only what was collected: naming the interest beside the abono read as
+    // if it had been paid too, when it's still owed.
+    return cycle.capitalPaidCents > 0
+      ? `Cap: ${formatCurrency(cycle.capitalPaidCents)}`
+      : `Int: ${formatCurrency(cycle.interestDueCents)}`;
+  }
+  if (cycle.status === "skipped") {
+    // Say where the money went: it became intereses sumados, not capital.
+    const added = `${formatCurrency(cycle.capitalizedCents)} se sumó al saldo`;
+    return cycle.capitalPaidCents > 0
+      ? `${added} · Abono ${formatCurrency(cycle.capitalPaidCents)}`
+      : added;
+  }
+  return formatCurrency(cycle.paidCents);
+}

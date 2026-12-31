@@ -123,7 +123,9 @@ message instead of a blank or crashed screen.
 For an open-credit loan, the detail screen SHALL show the current **Capital
 pendiente** (outstanding balance), the interest for the current cycle under the
 label **Interés del próximo pago**, the next payment date, and a **Historial de
-ciclos** listing each cycle with its interest and status — instead of a fixed
+ciclos** listing each cycle with its interest and status (a cycle whose
+interest is still owed but that received an abono shows only the abono, "Cap:
+RD$X") — instead of a fixed
 cuota schedule. The balance, interest, and cycle history are derived from the
 capital, the per-cycle rate, the cycle frecuencia, and the recorded payments;
 there is no fixed end date.
