@@ -1,3 +1,5 @@
+## [0.24.1](https://github.com/psanders/micobro/compare/v0.24.0...v0.24.1) (2026-12-31)
+
 ## [0.23.2](https://github.com/psanders/micobro/compare/v0.23.1...v0.23.2) (2026-11-21)
 
 ## [0.23.1](https://github.com/psanders/micobro/compare/v0.23.0...v0.23.1) (2026-11-21)
