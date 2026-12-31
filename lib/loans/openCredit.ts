@@ -15,6 +15,12 @@
  *   - A payment recorded within the cycle's window covers interest first;
  *     any remainder pays down capital ("Interés + capital"). "Solo interés"
  *     is just a payment that happens to equal the interest due exactly.
+ *   - A payment marked as an abono (`appliedTo: "capital"`) made BEFORE the
+ *     cycle's due date never touches that cycle's interest: all of it pays
+ *     down the balance, and the interest due drops to match the lower
+ *     balance (issue #242). Interest already paid is never recomputed. From
+ *     the due date on, interest is owed, so an abono covers it first like
+ *     any other payment. Rows without the mark replay as they always have.
  *   - A cycle that has ALREADY ENDED with interest not fully covered
  *     CAPITALIZES the shortfall: the unpaid interest is added to the
  *     balance, compounding it. This is open credit's only penalty — no mora
@@ -86,6 +92,15 @@ function startOfDay(date: Date): Date {
   return d;
 }
 
+/** Oldest first, with a fixed order for rows of the same instant (as in `cuotaCoverage.ts`). */
+function byPaymentOrder(a: Payment, b: Payment): number {
+  return (
+    a.paidAt.getTime() - b.paidAt.getTime() ||
+    a.createdAt.getTime() - b.createdAt.getTime() ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
 /**
  * One cycle's outcome once it has been replayed against `today`:
  *  - "pending": the current in-progress cycle, not yet paid (or only
@@ -113,11 +128,16 @@ export interface OpenCreditCycle {
   end: Date;
   /** Last day of the grace period (`end` when the loan has no grace) — the cycle ends after it. */
   graceEnd: Date;
-  /** Interest due for this cycle, computed on the balance as of the cycle's start. */
+  /**
+   * Interest due for this cycle: on the balance at its start, lowered by any
+   * abono made before the due date while that interest was still unpaid.
+   */
   interestDueCents: number;
+  /** Of `paidCents`, what covered this cycle's interest. An abono isn't interest. */
+  interestPaidCents: number;
   /** Everything recorded toward this cycle (payments with `paidAt` in `[start, end)`). */
   paidCents: number;
-  /** The portion of `paidCents` beyond `interestDueCents` that paid down the balance. */
+  /** The portion of `paidCents` that paid down the balance (all but `interestPaidCents`). */
   capitalPaidCents: number;
   /** Of `capitalPaidCents`, what cleared intereses sumados (paid before capital). */
   capitalizedPaidCents: number;
@@ -162,6 +182,12 @@ export interface OpenCreditState {
    * cycle until all of it is cleared.
    */
   behindSinceDate: Date | null;
+  /**
+   * Whether an abono straight to capital is allowed right now: the current
+   * cycle's interest is covered, or it isn't due yet and nothing earlier is
+   * owed. False from the due date until that interest is paid.
+   */
+  canPayCapital: boolean;
   /** True once a payment has brought the balance to zero (or below). */
   isClosed: boolean;
   /**
@@ -207,7 +233,7 @@ export function openCreditState(
     // when there is no grace) — see the day-boundary note at the top.
     const isCompleted = graceEndDay < todayDay;
 
-    const paidThisCycle = payments
+    const cyclePayments = payments
       .filter((p) => {
         const day = startOfDay(p.paidAt).getTime();
         // A cycle owns the days after the previous cycle's grace through the
@@ -215,32 +241,44 @@ export function openCreditState(
         // day itself, so a same-day payment lands somewhere.
         return (index === 1 ? day >= windowStartDay : day > windowStartDay) && day <= graceEndDay;
       })
-      .reduce((sum, p) => sum + p.amountCents, 0);
+      .sort(byPaymentOrder);
 
-    const interestDue = roundToPeso(balance * rate);
-    const interestPaid = Math.min(paidThisCycle, interestDue);
-    // Interest is paid first; only the remainder (if any) pays down capital.
-    const capitalPaid = Math.max(0, paidThisCycle - interestDue);
-    balance = Math.max(0, balance - capitalPaid);
-    const capitalizedPaid = Math.min(capitalized, capitalPaid);
-    capitalized -= capitalizedPaid;
+    const endDay = startOfDay(end).getTime();
+    let interestDue = roundToPeso(balance * rate);
+    let paidThisCycle = 0;
+    let interestPaid = 0;
+    let capitalPaid = 0;
+    let capitalizedPaid = 0;
+    // In order, because an abono only lowers interest that isn't paid yet.
+    for (const p of cyclePayments) {
+      const isEarlyAbono = p.appliedTo === "capital" && startOfDay(p.paidAt).getTime() < endDay;
+      // Interest is paid first; only the remainder (if any) pays down capital.
+      const toInterest = isEarlyAbono ? 0 : Math.min(p.amountCents, interestDue - interestPaid);
+      const toCapital = p.amountCents - toInterest;
+      const toCapitalized = Math.min(capitalized, toCapital);
+      paidThisCycle += p.amountCents;
+      interestPaid += toInterest;
+      capitalPaid += toCapital;
+      capitalizedPaid += toCapitalized;
+      capitalized -= toCapitalized;
+      balance = Math.max(0, balance - toCapital);
+      if (isEarlyAbono && interestPaid < interestDue) {
+        interestDue = Math.max(interestPaid, roundToPeso(balance * rate));
+      }
+    }
     const principalPaid = capitalPaid - capitalizedPaid;
     let capitalizedThisCycle = 0;
 
     let status: OpenCreditCycleStatus;
     if (isCompleted) {
       const interestShortfall = interestDue - interestPaid;
-      if (paidThisCycle === 0) {
-        status = "skipped";
-      } else if (interestShortfall > 0) {
+      if (paidThisCycle === 0 || interestShortfall > 0) {
         status = "skipped";
       } else {
         status = capitalPaid > 0 ? "interest_plus_capital" : "interest_only";
       }
       // A completed cycle whose interest wasn't fully covered capitalizes
-      // the shortfall — compounds into the balance. (capitalPaid is
-      // necessarily 0 here: interestPaid can only fall short of
-      // interestDue when paidThisCycle <= interestDue.)
+      // the shortfall — compounds into the balance.
       if (interestShortfall > 0) {
         balance += interestShortfall;
         capitalized += interestShortfall;
@@ -249,7 +287,7 @@ export function openCreditState(
     } else {
       // Current in-progress cycle: never capitalized, even if underpaid.
       status =
-        paidThisCycle >= interestDue
+        interestPaid >= interestDue
           ? capitalPaid > 0
             ? "interest_plus_capital"
             : "interest_only"
@@ -271,6 +309,7 @@ export function openCreditState(
       end,
       graceEnd,
       interestDueCents: interestDue,
+      interestPaidCents: interestPaid,
       paidCents: paidThisCycle,
       capitalPaidCents: capitalPaid,
       capitalizedPaidCents: capitalizedPaid,
@@ -303,7 +342,7 @@ export function openCreditState(
     // once it has been covered in full, the next cycle's interest on the
     // post-payment balance, so a capital paydown shows up as a lower
     // interest immediately rather than only after the cycle rolls over.
-    const outstanding = lastCycle.interestDueCents - lastCycle.paidCents;
+    const outstanding = lastCycle.interestDueCents - lastCycle.interestPaidCents;
     if (outstanding > 0) {
       interestDueCents = outstanding;
       currentCycleOutstanding = outstanding;
@@ -321,6 +360,11 @@ export function openCreditState(
 
   // An overpayment clamps the balance at zero; keep the split consistent.
   capitalized = Math.min(capitalized, balance);
+  const canPayCapital =
+    !isClosed &&
+    lastCycle !== null &&
+    (currentCycleOutstanding === 0 ||
+      (capitalized === 0 && todayDay < startOfDay(lastCycle.end).getTime()));
   return {
     balanceCents: balance,
     nextGraceEndDate: addDays(startOfDay(nextDueDate), graceDays),
@@ -330,6 +374,7 @@ export function openCreditState(
     capitalizedInterestCents: capitalized,
     interestDueCents,
     nextDueDate,
+    canPayCapital,
     isClosed,
     cycles
   };

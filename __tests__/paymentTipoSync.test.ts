@@ -150,7 +150,7 @@ describe("push", () => {
   it("writes Pagos A:H with the kind in Tipo", async () => {
     await seed();
 
-    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo"]);
+    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo", "Aplicado a"]);
     expect(pagosRow("p1")?.[7]).toBe("cuota");
     expect(pagosRow("p2")?.[7]).toBe("mora");
   });
@@ -230,6 +230,39 @@ describe("pull", () => {
   });
 });
 
+describe("Aplicado a (crédito abierto abonos)", () => {
+  it("pushes the mark to I with Tipo still cuota, and reads it back", async () => {
+    await seed();
+    await create("payment", { ...payment("a1"), appliedTo: "capital" });
+    await repo.syncNow();
+
+    expect(pagosRow("a1")?.slice(7, 9)).toEqual(["cuota", "capital"]);
+    expect(await local("a1")).toMatchObject({ tipo: "cuota", appliedTo: "capital" });
+    expect(await local("p1")).toMatchObject({ appliedTo: null });
+  });
+
+  it("corrects a row this phone pulled before it knew the column", async () => {
+    await seed();
+    pagosRow("p1")![8] = "capital";
+
+    await repo.syncNow();
+
+    expect(await local("p1")).toMatchObject({ appliedTo: "capital" });
+  });
+
+  it("labels I1 on an older Sheet without touching its rows", async () => {
+    await seed();
+    await t.db.delete(schema.syncMeta).where(eq(schema.syncMeta.key, "pagosAppliedToHeader"));
+    pagos().forEach((row) => row.splice(8));
+
+    const { pull } = await repo.syncNow();
+
+    expect(pagos()[0]?.[8]).toBe("Aplicado a");
+    expect(pull.problems).toEqual([]);
+    expect(await local("p1")).toMatchObject({ tipo: "cuota", appliedTo: null });
+  });
+});
+
 describe("the Pagos layout gate", () => {
   it("holds payments and skips the Pagos pull while the layout can't be confirmed", async () => {
     const realFetch = server.fetch;
@@ -300,7 +333,7 @@ describe("the Pagos layout gate", () => {
 
 describe("provisionSheet", () => {
   it("creates Pagos with Tipo in H1 and its protection, and the first sync raises no notice", async () => {
-    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo"]);
+    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo", "Aplicado a"]);
     const meta = await (
       await server.fetch(`https://sheets.googleapis.com/v4/spreadsheets/${mockSheetId}`, {
         method: "GET"

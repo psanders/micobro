@@ -15,7 +15,7 @@
  */
 import { eq } from "drizzle-orm";
 import { syncMeta } from "../db/schema";
-import { ensureColumnProtection, readRange, writeCells } from "./sheetsClient";
+import { ensureColumnProtection, readRange, writeCells, writeHeaderRow } from "./sheetsClient";
 import { TAB_HEADERS } from "./sheetHeaders";
 import { legacyPaymentKind } from "../payments/paymentNotes";
 import { logger } from "../logger";
@@ -28,6 +28,8 @@ export const PAGOS_TIPO_NOTICE_KEY = "pagosTipoNotice";
 export const PAGOS_ADOPT_TIPO_KEY = "pagosAdoptTipo";
 export const TIPO_PROTECTION_DESCRIPTION = "micobro:protected:tipo";
 
+const APPLIED_TO_HEADER_KEY = "pagosAppliedToHeader";
+const APPLIED_TO_CELL = "Pagos!I1";
 const PAGOS_LAYOUT_VERSION = "1";
 const PAGOS_TAB = "Pagos";
 const NOTES_INDEX = 5;
@@ -108,6 +110,26 @@ export async function ensurePagosLayout(db: Database, sheetId: string): Promise<
 
   await writeMeta(db, PAGOS_LAYOUT_KEY, PAGOS_LAYOUT_VERSION);
   return true;
+}
+
+/**
+ * Labels the "Aplicado a" column (Pagos!I) on a Sheet made before it existed,
+ * if I1 is empty. Like `ensurePenaltyHeader`, nothing waits on it: it never
+ * throws, and tries again on the next push.
+ */
+export async function ensureAppliedToHeader(db: Database, sheetId: string): Promise<void> {
+  if ((await readMeta(db, APPLIED_TO_HEADER_KEY)) === "1") return;
+  try {
+    const header = await readRange(sheetId, `${APPLIED_TO_CELL}:I1`);
+    if (!header[0]?.[0]?.trim()) {
+      await writeHeaderRow(sheetId, APPLIED_TO_CELL, [TAB_HEADERS.payment[8]!]);
+      logger.info("labeled the Pagos Aplicado a column", { sheetId });
+    }
+  } catch (err) {
+    logger.warn("could not label the Pagos Aplicado a column", { error: String(err) });
+    return;
+  }
+  await writeMeta(db, APPLIED_TO_HEADER_KEY, "1");
 }
 
 /** Whether the "Actualiza Micobro en tus otros teléfonos" notice is waiting. */

@@ -233,23 +233,32 @@ A "Después del pago" preview SHALL show the resulting Capital restante and next
 Interés. Recording the payment stores an ordinary amount+date row; when the
 payment brings the capital balance to zero the loan is marked paid/finished.
 
-Which options are selectable SHALL depend on whether the current cycle's
-interest has been covered in full by payments already recorded inside that
-cycle:
+A client who has paid the interest they owe SHALL be able to pay down capital
+at any time, as often as they like, until the next due date, and that money
+SHALL go entirely to capital:
 
-- While the cycle's interest is NOT fully covered, **Solo interés** and
-  **Interés + capital** SHALL be selectable and **Solo capital** SHALL be
-  disabled.
+- Before the cycle's due date, with no intereses sumados and the interest not
+  yet paid, **Solo interés**, **Interés + capital** and **Solo capital** SHALL
+  all be selectable, and none SHALL start selected: the lender says whether the
+  money is interest paid early or an abono.
+- From the due date until the cycle's interest is fully paid, **Solo capital**
+  SHALL be disabled, grace days included, and **Solo interés** SHALL start
+  selected.
 - Once the cycle's interest IS fully covered, **Solo interés** SHALL be
   disabled and show RD$0 — never the following cycle's interest — **Interés +
-  capital** SHALL be disabled, and **Solo capital** SHALL be selectable.
+  capital** SHALL be disabled, and **Solo capital** SHALL be selectable and
+  start selected.
 
-Disabled options SHALL remain visible, with a note stating the interest for
-this cycle has already been paid. An option SHALL always start selected,
-whichever one covers the main case for the loan's current state: **Solo
-interés** while there is interest to collect, and **Solo capital** once there
-is not. Confirming SHALL stay unavailable until the selected option's amount is
-greater than zero.
+A **Solo capital** payment SHALL be stored marked as applied to capital. It
+SHALL lower the interest of the running cycle when that interest is still
+unpaid, SHALL never change interest already paid, and SHALL never count as the
+cycle's interest. It SHALL be refused above the balance. Payments without the
+mark SHALL keep covering interest first, so recorded balances and receipts
+don't change. Paying off the whole capital before the due date closes the loan
+without charging the running cycle's interest.
+
+Disabled options SHALL remain visible. Confirming SHALL stay unavailable until
+an option is selected and its amount is greater than zero.
 
 #### Scenario: Solo interés
 
@@ -285,9 +294,16 @@ greater than zero.
 
 #### Scenario: The default selection follows the cycle's state
 
-- **WHEN** the lender opens the cobrar screen while the cycle's interest is
-  still owed
+- **WHEN** the lender opens the cobrar screen on or after the due date while
+  the cycle's interest is still owed
 - **THEN** "Solo interés" starts selected
+
+#### Scenario: An abono between due dates
+
+- **WHEN** a client with RD$10,000 at 5% monthly paid the interest due
+  December 31 and brings RD$2,000 on January 10 as "Solo capital"
+- **THEN** the whole RD$2,000 goes to capital, Capital restante becomes
+  RD$8,000, and the interest due January 31 becomes RD$400
 
 #### Scenario: Solo capital becomes the default once the interest is covered
 
@@ -295,18 +311,18 @@ greater than zero.
   already covered
 - **THEN** "Solo capital" starts selected, so there is always a live option
 
-#### Scenario: Solo capital stays disabled while interest is only partly covered
+#### Scenario: Solo capital stays disabled while interest due is only partly covered
 
-- **WHEN** RD$400 of a RD$1,000 cycle interest has been paid
+- **WHEN** the due date has arrived and RD$400 of a RD$1,000 cycle interest
+  has been paid
 - **THEN** "Solo capital" is disabled, and "Solo interés" and "Interés +
   capital" remain selectable for the RD$600 remainder
 
-#### Scenario: The next cycle re-arms the interest options
+#### Scenario: The next due date asks for interest again
 
-- **WHEN** a cycle whose interest was covered ends and the next cycle begins
-- **THEN** "Solo interés" and "Interés + capital" are selectable again for the
-  new cycle's interest, and "Solo capital" is disabled until that interest is
-  covered
+- **WHEN** a cycle whose interest was covered ends and the next due date arrives
+- **THEN** "Solo interés" starts selected for the new cycle's interest, and
+  "Solo capital" is disabled until that interest is covered
 
 #### Scenario: The screen never offers the following cycle's interest
 

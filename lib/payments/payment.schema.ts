@@ -11,6 +11,13 @@ export type PaymentMethod = (typeof paymentMethods)[number];
 export const paymentKinds = ["cuota", "mora", "penalidad"] as const;
 export type PaymentKind = (typeof paymentKinds)[number];
 
+/**
+ * What the lender chose the money to pay, when it isn't the default order.
+ * "capital": a crédito abierto abono, straight to capital (issue #242).
+ */
+export const paymentTargets = ["capital"] as const;
+export type PaymentTarget = (typeof paymentTargets)[number];
+
 export const createPaymentSchema = z.object({
   loanId: z.string().min(1, "El préstamo es obligatorio"),
   amount: z.number().positive("El monto debe ser mayor a cero").transform(toCents),
@@ -18,7 +25,8 @@ export const createPaymentSchema = z.object({
   method: z.enum(paymentMethods).optional(),
   notes: z.string().optional(),
   /** Defaults to "cuota"; every writer passes it explicitly. */
-  tipo: z.enum(paymentKinds).optional()
+  tipo: z.enum(paymentKinds).optional(),
+  appliedTo: z.enum(paymentTargets).optional()
 });
 
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
@@ -32,5 +40,7 @@ export interface Payment {
   /** Free text; never read for the kind. */
   notes: string | null;
   tipo: PaymentKind;
+  /** "capital" for a crédito abierto abono; empty means interest first. */
+  appliedTo?: PaymentTarget | null;
   createdAt: Date;
 }

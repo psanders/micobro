@@ -9,7 +9,7 @@ import {
   buildLoanDetailView,
   buildCustomerLoanSummary,
   buildArchivedLoanSummary,
-  cycleIndexForPayment
+  openCreditActivityLabel
 } from "../loans/loanViews";
 import { isMoraPayment, isPenaltyPayment } from "../payments/paymentNotes";
 import { computeLoanMora, loanMoraPolicy } from "../loans/mora";
@@ -115,7 +115,7 @@ export function createGetCustomerDetail({ db }: GetCustomerDetailDeps) {
         )) {
           activity.push({
             id: payment.id,
-            description: `Pago ciclo ${cycleIndexForPayment(ocState.cycles, payment)} · ${formatCurrency(payment.amountCents)}`,
+            description: openCreditActivityLabel(ocState.cycles, payment),
             at: payment.paidAt
           });
         }

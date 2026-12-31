@@ -155,12 +155,16 @@ function loanFromRow(row: string[]): SheetLoan {
   };
 }
 
-// Pagos!A:H — same order as paymentRowValues in push.ts.
+// Pagos!A:I — same order as paymentRowValues in push.ts.
 function paymentFromRow(row: string[]): SheetPayment {
   const method = cell(row, 4);
   const tipo = cell(row, 7);
   if (tipo && !isPaymentKind(tipo)) {
     throw new RowError("El tipo debe ser cuota, mora o penalidad.");
+  }
+  const appliedTo = cell(row, 8).toLowerCase();
+  if (appliedTo && appliedTo !== "capital") {
+    throw new RowError('"Aplicado a" debe decir capital o quedar vacío');
   }
   return {
     id: cell(row, 0),
@@ -170,7 +174,8 @@ function paymentFromRow(row: string[]): SheetPayment {
     method: method ? oneOf(method, PAYMENT_METHOD_CODES, "el método") : null,
     notes: optional(cell(row, 5)),
     createdAt: date(cell(row, 6), "Creado"),
-    tipo: tipo ? (tipo as PaymentKind) : null
+    tipo: tipo ? (tipo as PaymentKind) : null,
+    appliedTo: appliedTo ? "capital" : null
   };
 }
 

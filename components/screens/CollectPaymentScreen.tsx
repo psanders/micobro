@@ -24,7 +24,10 @@ import { Icon } from "../Icon";
 import { usePaymentRepo } from "../../lib/repo/RepoProvider";
 import { useAsync } from "../../lib/hooks/useAsync";
 import { computePaymentSplit } from "../../lib/payments/paymentSplit";
-import { resolveOpenCreditPayOptions } from "../../lib/payments/openCreditPayOptions";
+import {
+  nextInterestAfterCents,
+  resolveOpenCreditPayOptions
+} from "../../lib/payments/openCreditPayOptions";
 import type { OpenCreditPayOption } from "../../lib/payments/openCreditPayOptions";
 import {
   resolveTradicionalPlusPayOptions,
@@ -65,15 +68,16 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
   // Crédito abierto (07c): "Solo interés" vs "Interés + abono", with a
   // lender-entered capital amount for the latter.
   const [ocOption, setOcOption] = useState<OpenCreditPayOption | null>("interest");
+  // One text per card, so typing in one never changes what the other shows.
   const [ocCapitalText, setOcCapitalText] = useState("");
+  const [ocAbonoText, setOcAbonoText] = useState("");
 
   const context = useAsync(() => paymentRepo.getCollectContext(loanId), [loanId]);
   const ctx = context.data;
   const oc = ctx?.openCredit ?? null;
 
-  const ocCapitalCents = useMemo(() => {
-    return parseAmountToCents(ocCapitalText) ?? 0;
-  }, [ocCapitalText]);
+  const ocCapitalCents = useMemo(() => parseAmountToCents(ocCapitalText) ?? 0, [ocCapitalText]);
+  const ocAbonoCents = useMemo(() => parseAmountToCents(ocAbonoText) ?? 0, [ocAbonoText]);
   const ocCurrentCycle = oc && oc.cycles.length > 0 ? oc.cycles[oc.cycles.length - 1]! : null;
   // Which options this loan may be collected with right now — see
   // `resolveOpenCreditPayOptions` for why a covered cycle locks the interest
@@ -106,11 +110,13 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
       ? ocDueInterestCents
       : 0;
   const ocCapitalPortion =
-    ocOption === "interest_capital" || ocOption === "capital"
+    ocOption === "interest_capital"
       ? ocCapitalCents
-      : ocOption === "catch_up"
-        ? (oc?.capitalizedInterestCents ?? 0)
-        : 0;
+      : ocOption === "capital"
+        ? ocAbonoCents
+        : ocOption === "catch_up"
+          ? (oc?.capitalizedInterestCents ?? 0)
+          : 0;
   const ocAmountCents = ocInterestPortion + ocCapitalPortion;
   const ocBalanceAfterCents = Math.max(0, (oc?.balanceCents ?? 0) - ocCapitalPortion);
   // The abono clears intereses sumados before capital (same order as
@@ -123,13 +129,16 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
       ? "El abono paga primero los intereses sumados, luego capital"
       : "Reduce el capital y siguiente interés";
   const ocNextInterestCents = oc
-    ? Math.round((ocBalanceAfterCents * oc.interestRateBps) / 10000)
+    ? nextInterestAfterCents(oc, oc.interestRateBps, ocOption, ocCapitalPortion)
     : 0;
+  const ocCapitalEnabled = ocView.capitalEnabled;
+  const ocAbonoTooHigh = ocCapitalPortion > (oc?.balanceCents ?? 0);
+  const ocConfirmDisabled = submitting || ocAmountCents <= 0 || ocAbonoTooHigh;
 
   // Land on whichever option covers the main case right now — Ponerse al
-  // día when interest was added to the balance, else Solo interés while
-  // interest is owed and Solo abono once it isn't — so the lender always
-  // arrives at a live selection instead of an empty form.
+  // día when interest was added to the balance, Solo interés once it's due,
+  // Solo abono once it's paid. Before the due date it can be either, so
+  // nothing is selected and the lender chooses.
   useEffect(() => {
     setOcOption(ocView.defaultOption);
   }, [ocView.defaultOption]);
@@ -292,7 +301,7 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
     if (!ctx || submitting) return;
     const isOpenCredit = ctx.openCredit !== null;
     const totalCents = isOpenCredit ? ocAmountCents : amount;
-    if (totalCents <= 0 || selectedDisabled) return;
+    if (totalCents <= 0 || (isOpenCredit ? ocAbonoTooHigh : selectedDisabled)) return;
     const penaltyCount = !plusView
       ? undefined
       : effectiveOption === "penalty"
@@ -322,7 +331,8 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
         moraCents: isOpenCredit || plusView ? 0 : split.moraPortionCents,
         lines,
         ...(penaltyCount !== undefined && { penaltyCount }),
-        ...(withCuota && { withCuota })
+        ...(withCuota && { withCuota }),
+        ...(isOpenCredit && ocOption === "capital" && { capitalOnly: true })
       });
       router.replace({
         pathname: "/pago-confirmado",
@@ -346,11 +356,11 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
         }
       });
     } catch (err) {
-      // A Tradicional Plus cobro can be refused by the loan's own rules
-      // (e.g. penalties owed first) — that reason is worth showing.
+      // A Tradicional Plus cobro or a Solo abono can be refused by the loan's
+      // own rules (e.g. penalties owed first) — that reason is worth showing.
       Alert.alert(
         "Error",
-        plusView && err instanceof Error
+        (plusView || (isOpenCredit && ocOption === "capital")) && err instanceof Error
           ? err.message
           : "No se pudo registrar el cobro. Inténtalo de nuevo."
       );
@@ -574,6 +584,7 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                           style={styles.customInput}
                           value={ocCapitalText}
                           onChangeText={setOcCapitalText}
+                          onFocus={() => setOcOption("interest_capital")}
                           keyboardType="number-pad"
                           placeholder="0"
                           placeholderTextColor={colors.slate}
@@ -581,6 +592,11 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                       </View>
                       {hasCentavos(ocCapitalText) ? (
                         <Text style={styles.wholePesosError}>{WHOLE_PESOS_ONLY_MESSAGE}</Text>
+                      ) : null}
+                      {ocAbonoTooHigh && ocOption === "interest_capital" ? (
+                        <Text style={styles.wholePesosError}>
+                          El abono no puede pasar de {formatCurrency(ctx.openCredit.balanceCents)}
+                        </Text>
                       ) : null}
                       <View style={[styles.ocPayPill, styles.ocPayPillGreen]}>
                         <Text style={styles.ocPayPillLabel}>A pagar</Text>
@@ -596,9 +612,9 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                   style={[
                     styles.ocOptionCard,
                     ocOption === "capital" && styles.ocOptionCardSelected,
-                    !ocInterestCovered && styles.ocOptionCardDisabled
+                    !ocCapitalEnabled && styles.ocOptionCardDisabled
                   ]}
-                  disabled={!ocInterestCovered}
+                  disabled={!ocCapitalEnabled}
                   onPress={() => setOcOption("capital")}
                 >
                   <View style={styles.ocOptionHeader}>
@@ -606,7 +622,7 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                       <Text
                         style={[
                           styles.ocOptionTitle,
-                          !ocInterestCovered && styles.ocOptionTextDisabled
+                          !ocCapitalEnabled && styles.ocOptionTextDisabled
                         ]}
                       >
                         Solo abono
@@ -614,10 +630,10 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                       <Text
                         style={[
                           styles.ocOptionSubtitle,
-                          !ocInterestCovered && styles.ocOptionTextDisabled
+                          !ocCapitalEnabled && styles.ocOptionTextDisabled
                         ]}
                       >
-                        {ocInterestCovered
+                        {ocCapitalEnabled
                           ? ocCapitalizedCents > 0
                             ? "Paga intereses sumados, luego capital"
                             : "Todo el monto baja el capital"
@@ -632,28 +648,34 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
                       ) : null}
                     </View>
                   </View>
-                  {ocInterestCovered ? (
+                  {ocCapitalEnabled ? (
                     <>
                       <Text style={styles.ocCapitalLabel}>Abono</Text>
                       <View style={styles.customInputCard}>
                         <Text style={styles.customInputLabel}>RD$</Text>
                         <TextInput
-                          testID="oc-capital-input"
+                          testID="oc-abono-input"
                           style={styles.customInput}
-                          value={ocCapitalText}
-                          onChangeText={setOcCapitalText}
+                          value={ocAbonoText}
+                          onChangeText={setOcAbonoText}
+                          onFocus={() => setOcOption("capital")}
                           keyboardType="number-pad"
                           placeholder="0"
                           placeholderTextColor={colors.slate}
                         />
                       </View>
-                      {hasCentavos(ocCapitalText) ? (
+                      {hasCentavos(ocAbonoText) ? (
                         <Text style={styles.wholePesosError}>{WHOLE_PESOS_ONLY_MESSAGE}</Text>
+                      ) : null}
+                      {ocAbonoTooHigh && ocOption === "capital" ? (
+                        <Text style={styles.wholePesosError}>
+                          El abono no puede pasar de {formatCurrency(ctx.openCredit.balanceCents)}
+                        </Text>
                       ) : null}
                       <View style={[styles.ocPayPill, styles.ocPayPillGreen]}>
                         <Text style={styles.ocPayPillLabel}>A pagar</Text>
                         <Text style={[styles.ocPayPillValue, styles.ocPayPillValueGreen]}>
-                          {formatCurrency(ocCapitalCents)}
+                          {formatCurrency(ocAbonoCents)}
                         </Text>
                       </View>
                     </>
@@ -726,9 +748,9 @@ export function CollectPaymentScreen({ loanId }: { loanId: string }) {
             style={[
               styles.cta,
               { paddingBottom: 18 + insets.bottom },
-              (submitting || ocAmountCents <= 0) && styles.ctaDisabled
+              ocConfirmDisabled && styles.ctaDisabled
             ]}
-            disabled={submitting || ocAmountCents <= 0}
+            disabled={ocConfirmDisabled}
             onPress={handleConfirm}
           >
             {submitting ? (

@@ -141,6 +141,11 @@ export const payments = sqliteTable("payments", {
   // Rows from before this column were backfilled from the legacy `notes`
   // flags — see `lib/payments/paymentNotes.ts` `legacyPaymentKind`.
   tipo: text("tipo").notNull().default("cuota"),
+  // "capital" for a crédito abierto abono the lender sent straight to
+  // capital; null (every other row, and every row from before this column)
+  // covers interest first — see `lib/loans/openCredit.ts`. Separate from
+  // `tipo` because older app versions reject a Pagos tab with an unknown Tipo.
+  appliedTo: text("applied_to").$type<"capital">(),
   // When the Sheet last confirmed holding this row (set by push on success,
   // and by pull for every row it reads). Only rows with this set can be
   // treated as deleted when they go missing from the Sheet — see
