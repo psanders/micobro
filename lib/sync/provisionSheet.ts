@@ -54,7 +54,7 @@ async function ensureAllTabs(spreadsheetId: string): Promise<void> {
     await ensureColumnProtection(
       spreadsheetId,
       tabTitle(ENTITY_RANGES.payment),
-      TAB_HEADERS.payment.length - 1,
+      TAB_HEADERS.payment.indexOf("Tipo"),
       TIPO_PROTECTION_DESCRIPTION
     );
   } catch (err) {

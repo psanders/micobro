@@ -159,17 +159,26 @@ describe("parseSheetRow round trip", () => {
       method: "transfer",
       notes: null,
       createdAt: created,
-      tipo: "cuota"
+      tipo: "cuota",
+      appliedTo: null
     };
 
     // Act
     const result = parseSheetRow("payment", asSheetRow(ROW_MAPPERS.payment(payload)));
+    const abono = parseSheetRow(
+      "payment",
+      asSheetRow(ROW_MAPPERS.payment({ ...payload, appliedTo: "capital" }))
+    );
+    const typo = parseSheetRow(
+      "payment",
+      asSheetRow(ROW_MAPPERS.payment({ ...payload, appliedTo: "x" }))
+    );
 
     // Assert
-    expect(result).toEqual({
-      ok: true,
-      record: { ...payload, paidAt: new Date(updated), createdAt: new Date(created) }
-    });
+    const record = { ...payload, paidAt: new Date(updated), createdAt: new Date(created) };
+    expect(result).toEqual({ ok: true, record });
+    expect(abono).toEqual({ ok: true, record: { ...record, appliedTo: "capital" } });
+    expect(typo).toEqual({ ok: false, reason: '"Aplicado a" debe decir capital o quedar vacío' });
   });
 
   it("reads a visit back, with and without a promise", () => {

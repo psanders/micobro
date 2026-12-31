@@ -16,10 +16,10 @@ import {
 } from "../loans/loanViews";
 import { effectiveLoanType } from "../loans/loan.schema";
 import { coverageByPaymentId } from "../loans/cuotaCoverage";
-import { openCreditReceiptBreakdown } from "../loans/openCredit";
+import { openCreditReceiptBreakdown, openCreditState } from "../loans/openCredit";
 import { tradicionalPlusReceipt, tradicionalPlusState } from "../loans/tradicionalPlus";
 import { formatShortDate } from "../utils/dates";
-import { fromCents } from "../utils/money";
+import { formatCurrency, fromCents } from "../utils/money";
 import type { Customer } from "../customers/customer.schema";
 import type { Payment } from "./payment.schema";
 import type { Loan } from "../loans/loan.schema";
@@ -37,7 +37,8 @@ const collectPaymentSchema = z.object({
   moraCents: z.number().int().nonnegative(),
   lines: z.array(z.object({ label: z.string(), amountCents: z.number().int() })),
   penaltyCount: z.number().int().positive().optional(),
-  withCuota: z.boolean().optional()
+  withCuota: z.boolean().optional(),
+  capitalOnly: z.boolean().optional()
 });
 
 /**
@@ -90,6 +91,20 @@ function assertTradicionalPlusCobro(loan: Loan, loanPayments: Payment[], input: 
 }
 
 /**
+ * "Solo abono" on a crédito abierto: only while the client owes no interest,
+ * and never more than the balance. Re-checked here because the screen may
+ * have been opened before the due date and confirmed on it.
+ */
+function assertCapitalOnlyCobro(loan: Loan, loanPayments: Payment[], amountCents: number) {
+  const state = openCreditState(loan, loanPayments, new Date());
+  if (state.isClosed) throw new Error("Este préstamo ya está saldado.");
+  if (!state.canPayCapital) throw new Error("Primero debe pagar el interés del ciclo.");
+  if (amountCents > state.balanceCents) {
+    throw new Error(`El abono no puede pasar de ${formatCurrency(state.balanceCents)}.`);
+  }
+}
+
+/**
  * Records a cobro as payment rows through the existing `createPayment`
  * factory, so each is enqueued for Sheets sync: for a term loan, the mora
  * portion (`tipo: "mora"`, never principal) and the cuota portion; for
@@ -117,6 +132,13 @@ export function createCollectPayment({ db }: CollectPaymentDeps) {
       throw new Error("Solo un préstamo Tradicional Plus cobra penalidad.");
     }
 
+    if (input.capitalOnly) {
+      if (!loan || effectiveLoanType(loan) !== "open_credit" || input.moraCents > 0) {
+        throw new Error("Solo un crédito abierto acepta un abono directo al capital.");
+      }
+      assertCapitalOnlyCobro(loan, loanPayments, input.amountCents);
+    }
+
     const paidAt = new Date();
     const created: Payment[] = [];
     const write = async (amountCents: number, tipo: PaymentKind) => {
@@ -126,7 +148,8 @@ export function createCollectPayment({ db }: CollectPaymentDeps) {
           amount: fromCents(amountCents),
           paidAt,
           method: input.method,
-          tipo
+          tipo,
+          ...(input.capitalOnly && { appliedTo: "capital" as const })
         })
       );
     };

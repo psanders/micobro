@@ -71,6 +71,7 @@ export function createGetLoanDetailView({ db }: GetLoanDetailViewDeps) {
         nextDueDate: state.nextDueDate,
         interestRateBps: loan.interestRateBps,
         frequency: loan.frequency,
+        canPayCapital: state.canPayCapital,
         isClosed: state.isClosed,
         cycles: state.cycles
       };

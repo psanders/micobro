@@ -439,7 +439,7 @@ describe("reading the tabs newer than the original four", () => {
     expect(rangesOf(reads[0]!)).toEqual([
       "Clientes!A:G",
       "Préstamos!A:Q",
-      "Pagos!A:H",
+      "Pagos!A:I",
       "Visitas!A:H"
     ]);
     expect(reads.slice(1).some((r) => rangesOf(r).some((x) => x.startsWith("Clientes")))).toBe(

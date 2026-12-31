@@ -80,6 +80,7 @@ const payment = (
   method: "cash",
   notes: null,
   tipo: "cuota",
+  appliedTo: null,
   pushedAt: T1,
   createdAt: T1,
   ...o

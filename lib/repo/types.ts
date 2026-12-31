@@ -156,6 +156,8 @@ export interface OpenCreditView {
   interestRateBps: number;
   /** For the freq label and preview math. */
   frequency: LoanFrequency;
+  /** Whether "Solo abono" can be collected now (see `openCreditState`). */
+  canPayCapital: boolean;
   isClosed: boolean;
   /** Historial de ciclos. */
   cycles: OpenCreditCycle[];
@@ -343,6 +345,12 @@ export interface CollectInput {
    * `penaltyCount * penaltyCents + nextCuotaCents`.
    */
   withCuota?: boolean;
+  /**
+   * Crédito abierto only ("Solo abono"): the whole amount goes to capital,
+   * not to the running cycle's interest. `collectPayment` re-checks that the
+   * client owes no interest.
+   */
+  capitalOnly?: boolean;
 }
 
 export interface PaymentReceipt {

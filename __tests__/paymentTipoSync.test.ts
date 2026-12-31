@@ -32,7 +32,7 @@ import * as schema from "../lib/db/schema";
 import { createFakeGoogleServer } from "../lib/sync/fakeGoogle/fakeGoogleServer";
 import { resetTabIdCache } from "../lib/sync/sheetsClient";
 import { createRealSyncRepo } from "../lib/repo/real/syncRepo";
-import { PAGOS_LAYOUT_KEY } from "../lib/sync/pagosLayout";
+import { APPLIED_TO_COLUMN_KEY, PAGOS_LAYOUT_KEY } from "../lib/sync/pagosLayout";
 import { createTestDb } from "./helpers/testDb";
 import type { TestDb } from "./helpers/testDb";
 import type { SyncRepo } from "../lib/repo/types";
@@ -150,7 +150,7 @@ describe("push", () => {
   it("writes Pagos A:H with the kind in Tipo", async () => {
     await seed();
 
-    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo"]);
+    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo", "Aplicado a"]);
     expect(pagosRow("p1")?.[7]).toBe("cuota");
     expect(pagosRow("p2")?.[7]).toBe("mora");
   });
@@ -230,6 +230,84 @@ describe("pull", () => {
   });
 });
 
+describe("Aplicado a (crédito abierto abonos)", () => {
+  it("pushes the mark to I with Tipo still cuota, and reads it back", async () => {
+    await seed();
+    await create("payment", { ...payment("a1"), appliedTo: "capital" });
+    await repo.syncNow();
+
+    expect(pagosRow("a1")?.slice(7, 9)).toEqual(["cuota", "capital"]);
+    expect(await local("a1")).toMatchObject({ tipo: "cuota", appliedTo: "capital" });
+    expect(await local("p1")).toMatchObject({ appliedTo: null });
+  });
+
+  it("corrects a row this phone pulled before it knew the column", async () => {
+    await seed();
+    pagosRow("p1")![8] = "capital";
+
+    await repo.syncNow();
+
+    expect(await local("p1")).toMatchObject({ appliedTo: "capital" });
+  });
+
+  /** An existing Sheet from before the column; `own` is what the lender keeps in I. */
+  async function olderSheet(own: string[] = []) {
+    await seed();
+    t.raw.exec(`DELETE FROM sync_meta WHERE key = '${APPLIED_TO_COLUMN_KEY}'`);
+    pagos().forEach((row, i) => row.splice(8, row.length, ...(own[i] ? [own[i]] : [])));
+  }
+
+  it("adds the column to an older Sheet and asks to update the other phones", async () => {
+    await olderSheet();
+
+    const { pull } = await repo.syncNow();
+
+    expect(pagos()[0]?.[8]).toBe("Aplicado a");
+    expect(pull.problems).toEqual([]);
+    expect(await local("p1")).toMatchObject({ tipo: "cuota", appliedTo: null });
+    expect((await repo.getStatus()).tipoNoticePending).toBe(true);
+  });
+
+  it.each([
+    ["with its own title", "Comentario"],
+    ["without a title", ""]
+  ])("moves the lender's own notes in I to J, %s", async (_case, title) => {
+    await olderSheet([title, "pagó su hermano"]);
+
+    const { pull } = await repo.syncNow();
+
+    expect(pagos()[0]?.[8]).toBe("Aplicado a");
+    expect(pagos()[0]?.[9] ?? "").toBe(title);
+    expect(pagos()[1]?.slice(8)).toEqual(["", "pagó su hermano"]);
+    expect(pull.problems).toEqual([]);
+
+    // Payments keep syncing both ways, and the notes stay put.
+    pagos()[1]![5] = "editada en la hoja";
+    await create("payment", { ...payment("a1"), appliedTo: "capital" });
+    await repo.syncNow();
+    expect((await local(pagos()[1]![0]!))?.notes).toBe("editada en la hoja");
+    expect(pagosRow("a1")?.[8]).toBe("capital");
+    expect(pagos()[1]?.[9]).toBe("pagó su hermano");
+  });
+
+  it("holds payments while the column can't be confirmed", async () => {
+    await olderSheet(["Comentario", "pagó su hermano"]);
+    const realFetch = server.fetch;
+    global.fetch = (async (url: string, init: RequestInit) =>
+      decodeURIComponent(url).includes("Pagos!A1:I")
+        ? new Response("down", { status: 503 })
+        : realFetch(url, init)) as unknown as typeof fetch;
+    await create("payment", { ...payment("a1"), appliedTo: "capital" });
+
+    const { pull } = await repo.syncNow();
+
+    expect(pagosRow("a1")).toBeUndefined();
+    expect(pagos()[1]?.[8]).toBe("pagó su hermano");
+    expect(pull.problems).toEqual([]);
+    expect(await local("a1")).toMatchObject({ appliedTo: "capital" });
+  });
+});
+
 describe("the Pagos layout gate", () => {
   it("holds payments and skips the Pagos pull while the layout can't be confirmed", async () => {
     const realFetch = server.fetch;
@@ -300,7 +378,7 @@ describe("the Pagos layout gate", () => {
 
 describe("provisionSheet", () => {
   it("creates Pagos with Tipo in H1 and its protection, and the first sync raises no notice", async () => {
-    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo"]);
+    expect(pagos()[0]).toEqual([...OLD_PAGOS_HEADER, "Tipo", "Aplicado a"]);
     const meta = await (
       await server.fetch(`https://sheets.googleapis.com/v4/spreadsheets/${mockSheetId}`, {
         method: "GET"

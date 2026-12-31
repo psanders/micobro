@@ -9,9 +9,13 @@
  * NEXT cycle's interest so a capital paydown lowers the figure immediately (see
  * `lib/loans/openCredit.ts`). That is right for the loan-detail screen and
  * wrong for the collect screen, where offering it would collect next cycle's
- * interest early. So the interest options are locked out at that point and
- * "Solo capital" opens up instead — no payment-type column needed, because the
- * engine already routes anything paid beyond the cycle's interest to capital.
+ * interest early. So the interest options are locked out at that point.
+ *
+ * "Solo abono" is open whenever the client owes no interest
+ * (`OpenCreditState.canPayCapital`): from the moment a cycle's interest is
+ * paid until the next due date (issue #242). Before that date both abono and
+ * interest (paid early) are valid, and nothing is pre-selected: the lender
+ * says which one it is, since a wrong guess can't be undone in the app.
  *
  * "Ponerse al día" (catch up) is offered whenever unpaid interest was added
  * to the balance (intereses sumados): it collects the current cycle's
@@ -20,6 +24,7 @@
  *
  * Pure and cheap: safe to call on every render.
  */
+import { roundToPeso } from "../utils/money";
 import type { OpenCreditState } from "../loans/openCredit";
 
 export type OpenCreditPayOption = "catch_up" | "interest" | "interest_capital" | "capital";
@@ -40,11 +45,10 @@ export interface OpenCreditPayOptionsView {
   /** What "Ponerse al día" collects: outstanding interest + intereses sumados. */
   catchUpCents: number;
   /**
-   * What to select on entering the screen: whichever option covers the main
-   * case for this loan right now — "Solo interés" while there is interest to
-   * collect, "Solo capital" once there isn't. `null` only when nothing is
-   * collectible at all (a closed loan), so the lender always lands on a live
-   * selection rather than an empty form.
+   * What to select on entering the screen: "Ponerse al día" when interest was
+   * added to the balance, "Solo interés" once the cycle's interest is due,
+   * "Solo abono" once it is paid. `null` when the lender has to choose
+   * (interest not due yet, so it may be either) or nothing is collectible.
    */
   defaultOption: OpenCreditPayOption | null;
 }
@@ -52,7 +56,12 @@ export interface OpenCreditPayOptionsView {
 export function resolveOpenCreditPayOptions(
   state: Pick<
     OpenCreditState,
-    "cycles" | "isClosed" | "interestDueCents" | "capitalizedInterestCents" | "catchUpCents"
+    | "cycles"
+    | "isClosed"
+    | "interestDueCents"
+    | "capitalizedInterestCents"
+    | "catchUpCents"
+    | "canPayCapital"
   >
 ): OpenCreditPayOptionsView {
   const currentCycle = state.cycles.length > 0 ? state.cycles[state.cycles.length - 1]! : null;
@@ -89,7 +98,7 @@ export function resolveOpenCreditPayOptions(
 
   // A zero-interest cycle counts as covered — there is nothing to collect for
   // it, so capital is the only thing left to pay.
-  const interestCovered = currentCycle.paidCents >= currentCycle.interestDueCents;
+  const interestCovered = currentCycle.interestPaidCents >= currentCycle.interestDueCents;
   const catchUpEnabled = state.capitalizedInterestCents > 0;
 
   return {
@@ -97,9 +106,37 @@ export function resolveOpenCreditPayOptions(
     dueInterestCents: interestCovered ? 0 : state.interestDueCents,
     interestEnabled: !interestCovered,
     interestCapitalEnabled: !interestCovered,
-    capitalEnabled: interestCovered,
+    capitalEnabled: state.canPayCapital,
     catchUpEnabled,
     catchUpCents: catchUpEnabled ? state.catchUpCents : 0,
-    defaultOption: catchUpEnabled ? "catch_up" : interestCovered ? "capital" : "interest"
+    defaultOption: catchUpEnabled
+      ? "catch_up"
+      : interestCovered
+        ? "capital"
+        : state.canPayCapital
+          ? null
+          : "interest"
   };
+}
+
+/**
+ * "Próx. interés" after collecting `capitalCents` with `option` — the same
+ * figure the receipt will carry (`openCreditState` after the payment).
+ */
+export function nextInterestAfterCents(
+  state: Pick<OpenCreditState, "cycles" | "balanceCents">,
+  interestRateBps: number,
+  option: OpenCreditPayOption | null,
+  capitalCents: number
+): number {
+  const balanceAfter = Math.max(0, state.balanceCents - capitalCents);
+  const onBalance = roundToPeso((balanceAfter * interestRateBps) / 10000);
+  const cycle = state.cycles[state.cycles.length - 1];
+  // Any option that pays the interest leaves the next cycle's. An abono
+  // leaves this cycle's, less what was already paid toward it.
+  const paysInterest = option !== "capital" && option !== null;
+  const covered = !cycle || cycle.interestPaidCents >= cycle.interestDueCents;
+  if (paysInterest || covered) return onBalance;
+  const left = onBalance - cycle.interestPaidCents;
+  return left > 0 ? left : onBalance;
 }

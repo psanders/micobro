@@ -83,15 +83,16 @@ function offerReview(pull: PullResult, then: () => void) {
 }
 
 /**
- * After this phone moved an existing Pagos tab to the Tipo layout (see
+ * After this phone added Tipo or Aplicado a to an existing Pagos tab (see
  * lib/sync/pagosLayout.ts): a phone on an older build reads mora and penalty
- * rows as cuotas, so ask the lender to update the others. Not cancelable; it
+ * rows as cuotas and abonos as interest first, so ask the lender to update
+ * the others. Not cancelable; it
  * clears only on "Entendido", so it shows again if the app is killed first.
  */
 function showTipoNotice(onAcknowledge: () => void) {
   Alert.alert(
     "Actualiza Micobro en tus otros teléfonos",
-    'Tu hoja ahora guarda el tipo de cada pago en la columna "Tipo". Si otro teléfono usa esta misma hoja, actualízalo a la última versión de Micobro antes de cobrar con él. Hasta entonces puede leer mal las moras y penalidades.',
+    'Tu hoja ahora guarda el tipo de cada pago en la columna "Tipo" y los abonos directos al capital en "Aplicado a". Si otro teléfono usa esta misma hoja, actualízalo a la última versión de Micobro antes de cobrar con él. Hasta entonces puede leer mal las moras, las penalidades y los abonos.',
     [{ text: "Entendido", onPress: onAcknowledge }],
     { cancelable: false }
   );

@@ -37,7 +37,7 @@ import {
   buildLoanDetailView,
   buildPaymentHistoryView,
   buildPaymentReceipt,
-  cycleIndexForPayment,
+  openCreditActivityLabel,
   loanCode,
   loanEndDate,
   buildReceiptNumberIndex,
@@ -141,6 +141,7 @@ export function createMockRepos(): Repos {
         nextDueDate: ocState.nextDueDate,
         interestRateBps: loan.interestRateBps,
         frequency: loan.frequency,
+        canPayCapital: ocState.canPayCapital,
         isClosed: ocState.isClosed,
         cycles: ocState.cycles
       };
@@ -364,7 +365,7 @@ export function createMockRepos(): Repos {
             for (const payment of loanPayments) {
               activity.push({
                 id: payment.id,
-                description: `Pago ciclo ${cycleIndexForPayment(ocState.cycles, payment)} · ${formatCurrency(payment.amountCents)}`,
+                description: openCreditActivityLabel(ocState.cycles, payment),
                 at: payment.paidAt
               });
             }
@@ -548,6 +549,7 @@ export function createMockRepos(): Repos {
             method: input.method,
             notes: null,
             tipo,
+            appliedTo: input.capitalOnly ? "capital" : null,
             createdAt: paidAt
           };
           payments.push(row);

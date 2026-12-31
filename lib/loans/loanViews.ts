@@ -577,6 +577,15 @@ export function cycleIndexForPayment(cycles: OpenCreditCycle[], payment: Payment
   return cycles[cycles.length - 1]?.index ?? 1;
 }
 
+/** A crédito abierto payment in the customer's activity: "Abono" or "Pago ciclo N". */
+export function openCreditActivityLabel(cycles: OpenCreditCycle[], payment: Payment): string {
+  const what =
+    payment.appliedTo === "capital"
+      ? "Abono"
+      : `Pago ciclo ${cycleIndexForPayment(cycles, payment)}`;
+  return `${what} · ${formatCurrency(payment.amountCents)}`;
+}
+
 function startOfDayMs(date: Date): number {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);
