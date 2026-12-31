@@ -45,7 +45,7 @@ installments rather than always returning an empty day:
   is overdue (unpaid past its due date). A customer with more than one
   qualifying active loan gets one visit per loan.
 - **Amount**: the visit's amount is the loan's "Total a pagar hoy" figure
-  (the due cuota, plus any prior overdue cuotas and accrued mora) as
+  (the cuota due today, plus any prior overdue cuotas and accrued mora) as
   produced by the existing loan-schedule/mora builders — never
   recomputed independently. Once collected today (`done`), it is instead
   the amount of the loan's last cobro today, every row of that cobro

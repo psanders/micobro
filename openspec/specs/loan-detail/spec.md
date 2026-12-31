@@ -33,9 +33,10 @@ Pagado / Cuota <n> / <total> / Próxima <date> grid.
 ### Requirement: Total a pagar hoy
 
 The screen SHALL show a "TOTAL A PAGAR HOY" card with the amount the
-client owes now and one breakdown line per component (overdue cuota with
-its date; mora with accumulated days, highlighted in orange). When nothing
-is overdue, the card SHALL show the next cuota as the single line. The
+client owes now and one breakdown line per component (each overdue cuota
+and the cuota falling due today, with its date; mora with accumulated days,
+highlighted in orange). When nothing is overdue or due today, the card SHALL
+show the next cuota as the single line. The
 cuota amount is interest-inclusive (flat add-on interest folded into the
 cuota, see `lib/loans/loanMath.ts`), not bare principal ÷ term.
 
@@ -43,6 +44,11 @@ cuota, see `lib/loans/loanMath.ts`), not bare principal ÷ term.
 
 - **WHEN** the mock exemplar loan has cuota 4 overdue (RD$2,700, interest-inclusive) with RD$750 mora
 - **THEN** the card totals RD$3,450 with a cuota line and an orange mora line
+
+#### Scenario: Late cuotas and one due today
+
+- **WHEN** a loan of RD$1,100 cuotas has two overdue and a third due today
+- **THEN** the card totals RD$3,300 with one line per cuota
 
 #### Scenario: Nothing overdue
 

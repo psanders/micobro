@@ -240,6 +240,13 @@ export function buildLoanDetailView({
 
   const overdue = schedule.filter((item) => item.status === "overdue");
   const firstUnpaid = schedule.find((item) => item.status !== "paid") ?? null;
+  // What's owed now: every late cuota plus the one falling due today, which
+  // isn't late yet but is owed all the same.
+  const startOfTomorrow = new Date(startOfToday);
+  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+  const owedNow = schedule.filter(
+    (item) => item.status !== "paid" && item.dueDate < startOfTomorrow
+  );
 
   const dueTodayLines: DueTodayLine[] = [];
   // Owed penalties come before any cuota, so they're the whole amount due.
@@ -250,7 +257,7 @@ export function buildLoanDetailView({
       amountCents: plus.owedCents
     });
   }
-  for (const item of dueTodayLines.length > 0 ? [] : overdue) {
+  for (const item of dueTodayLines.length > 0 ? [] : owedNow) {
     dueTodayLines.push({
       kind: "installment",
       installmentNumber: item.number,
