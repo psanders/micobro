@@ -123,12 +123,13 @@ describe("buildLoanDetailView", () => {
       today
     });
 
-    expect(view.dueTodayCents).toBe(343800);
+    // RD$8,100 paid covers three cuotas of RD$2,688 plus RD$36 of the fourth.
+    expect(view.dueTodayCents).toBe(265200 + 75000);
     expect(view.dueTodayLines).toHaveLength(2);
     expect(view.dueTodayLines[0]).toMatchObject({
       kind: "installment",
       installmentNumber: 4,
-      amountCents: 268800
+      amountCents: 265200
     });
     expect(view.dueTodayLines[1]).toMatchObject({ kind: "mora", moraDays: 3, amountCents: 75000 });
   });

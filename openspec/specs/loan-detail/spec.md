@@ -33,9 +33,12 @@ Pagado / Cuota <n> / <total> / Próxima <date> grid.
 ### Requirement: Total a pagar hoy
 
 The screen SHALL show a "TOTAL A PAGAR HOY" card with the amount the
-client owes now and one breakdown line per component (overdue cuota with
-its date; mora with accumulated days, highlighted in orange). When nothing
-is overdue, the card SHALL show the next cuota as the single line. The
+client owes now and one breakdown line per component (each overdue cuota
+and the cuota falling due today, with its date; mora with accumulated days,
+highlighted in orange). When nothing is overdue or due today, the card SHALL
+show the next cuota as the single line. A cuota already paid in part SHALL
+ask only for what is left of it, the same amount Registrar cobro offers
+(Tradicional Plus always asks for the full cuota). The
 cuota amount is interest-inclusive (flat add-on interest folded into the
 cuota, see `lib/loans/loanMath.ts`), not bare principal ÷ term.
 
@@ -43,6 +46,16 @@ cuota, see `lib/loans/loanMath.ts`), not bare principal ÷ term.
 
 - **WHEN** the mock exemplar loan has cuota 4 overdue (RD$2,700, interest-inclusive) with RD$750 mora
 - **THEN** the card totals RD$3,450 with a cuota line and an orange mora line
+
+#### Scenario: Late cuotas and one due today
+
+- **WHEN** a loan of RD$1,100 cuotas has two overdue and a third due today
+- **THEN** the card totals RD$3,300 with one line per cuota
+
+#### Scenario: Cuota paid in part
+
+- **WHEN** a client has paid RD$500 of an overdue RD$1,100 cuota
+- **THEN** the card asks for RD$600 and the plan de pagos still lists the cuota at RD$1,100
 
 #### Scenario: Nothing overdue
 
