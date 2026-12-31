@@ -32,8 +32,8 @@ export const TAB_HEADERS: Record<string, string[]> = {
   ],
   // Tipo (H) is appended after Creado so pre-Tipo Sheets need no column
   // shift — see pagosLayout.ts. Notas (F) is free text.
-  // Aplicado a (I) came later still; older Sheets get its label from
-  // ensureAppliedToHeader, and older app versions ignore it.
+  // Aplicado a (I) came later still; ensureAppliedToColumn inserts it on
+  // older Sheets, and older app versions ignore it.
   payment: [
     "ID",
     "Préstamo ID",

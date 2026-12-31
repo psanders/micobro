@@ -18,7 +18,7 @@ import { TAB_HEADERS } from "./sheetHeaders";
 import { getSheetId } from "./config";
 import { ensureClientesLayout } from "./clientesLayout";
 import { ensurePenaltyHeader } from "./prestamosLayout";
-import { ensureAppliedToHeader, ensurePagosLayout } from "./pagosLayout";
+import { ensureAppliedToColumn, ensurePagosLayout } from "./pagosLayout";
 import { ensureSheetSpanishValues } from "./sheetValuesLayout";
 import {
   FREQUENCY_CODES,
@@ -274,13 +274,12 @@ export async function pushPendingMutations(
   // Customer rows are only written once the Sheet's Clientes tab is known to
   // be in the Cédula layout; until then they stay queued, untouched.
   const customersReady = await ensureClientesLayout(db, sheetId);
-  // Payment rows wait for the Pagos tab's Tipo column the same way; until
+  // Payment rows wait for the Pagos tab's Tipo and Aplicado a columns; until
   // then they stay queued (an older layout has no H for their kind).
-  const paymentsReady = await ensurePagosLayout(db, sheetId);
+  const paymentsReady =
+    (await ensurePagosLayout(db, sheetId)) && (await ensureAppliedToColumn(db, sheetId));
   // Labels the appended Penalidad column on older Sheets; rows don't wait on it.
   await ensurePenaltyHeader(db, sheetId);
-  // Same for the appended Aplicado a column in Pagos.
-  if (paymentsReady) await ensureAppliedToHeader(db, sheetId);
   // Moves existing rows' English enum cells to Spanish codes, once; rows don't wait on it.
   await ensureSheetSpanishValues(db, sheetId);
 

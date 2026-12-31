@@ -299,3 +299,36 @@ describe("customer photos in a backup (real database)", () => {
     expect(t.raw.prepare("SELECT id FROM customer_photos").all()).toEqual([]);
   });
 });
+
+describe("abonos a capital in a backup (real database)", () => {
+  it("keeps this phone's marks when the backup is from before `applied_to`", async () => {
+    // Arrange: two payments; the backup has no applied_to column.
+    const t = createTestDb();
+    t.raw.exec(`
+      INSERT INTO customers (id, name, phone, created_at, updated_at) VALUES ('c1', 'Ana', '8091234567', 1, 1);
+      INSERT INTO loans (id, customer_id, principal_cents, interest_rate_bps, term_count, frequency, start_date, status, created_at, updated_at)
+        VALUES ('l1', 'c1', 1000000, 500, 0, 'monthly', 1, 'active', 1, 1);
+      INSERT INTO payments (id, loan_id, amount_cents, paid_at, tipo, created_at, applied_to)
+        VALUES ('interes', 'l1', 50000, 2, 'cuota', 2, NULL), ('abono', 'l1', 200000, 3, 'cuota', 3, 'capital');
+    `);
+    const backup = await createCreateBackup({ driver: t.backupDriver })({});
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require("node:sqlite");
+    const file = new DatabaseSync(`${t.backupDriver.directory}/${backup.name}`);
+    file.exec("ALTER TABLE payments DROP COLUMN applied_to");
+    file.close();
+
+    // Act
+    const result = await createRestoreBackup({
+      driver: t.backupDriver,
+      verifyPin: jest.fn().mockResolvedValue(true)
+    })({ name: backup.name, pin: "1234" });
+
+    // Assert
+    expect(result).toBe("restored");
+    expect(t.raw.prepare("SELECT id, applied_to FROM payments ORDER BY paid_at").all()).toEqual([
+      { id: "interes", applied_to: null },
+      { id: "abono", applied_to: "capital" }
+    ]);
+  });
+});

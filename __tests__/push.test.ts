@@ -23,7 +23,7 @@ jest.mock("../lib/sync/clientesLayout", () => ({
 
 jest.mock("../lib/sync/pagosLayout", () => ({
   ensurePagosLayout: jest.fn().mockResolvedValue(true),
-  ensureAppliedToHeader: jest.fn().mockResolvedValue(undefined)
+  ensureAppliedToColumn: jest.fn().mockResolvedValue(true)
 }));
 
 jest.mock("../lib/sync/prestamosLayout", () => ({
