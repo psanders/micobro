@@ -18,8 +18,9 @@
  * otherwise a cobro collected this morning would erase the loan's
  * `nextDueDate` and the visit would vanish from the route instead of
  * showing as done. Today's payments are re-introduced afterward only to
- * decide the visit's status (done vs. pending/overdue) and to sum
- * `collectedCents`.
+ * decide the visit's status (done vs. pending/overdue), to sum
+ * `collectedCents`, and to show a done visit with its last cobro's amount.
+ * `goalCents` keeps the amount that was expected, whatever was paid.
  *
  * Ordering: ascending by the earliest unpaid due date — overdue loans
  * (due date < today) sort before today's-due loans (due date === today)
@@ -63,6 +64,14 @@ function latestPaidAt(paymentsToday: Payment[]): Date {
   return paymentsToday.reduce((a, b) => (a.paidAt > b.paidAt ? a : b)).paidAt;
 }
 
+/** The last cobro's total: mora and cuota rows of one cobro share their `paidAt`. */
+function lastCobroCents(paymentsToday: Payment[]): number {
+  const last = latestPaidAt(paymentsToday).getTime();
+  return paymentsToday
+    .filter((p) => p.paidAt.getTime() === last)
+    .reduce((sum, p) => sum + p.amountCents, 0);
+}
+
 export interface ComposeRouteDayInput {
   customers: Customer[];
   loans: Loan[];
@@ -73,6 +82,8 @@ export interface ComposeRouteDayInput {
 interface VisitCandidate {
   visit: RouteVisit;
   dueDate: Date;
+  /** What the visit adds to the day's goal; a done visit shows its last cobro instead. */
+  goalCents: number;
   collectedTodayCents: number;
 }
 
@@ -145,9 +156,9 @@ export function composeRouteDay({
     if (dueDate > startOfToday) {
       // Not due today. Skip it — unless the lender collected on it anyway
       // (crédito abierto interest paid early or capital mid-cycle, a cuota
-      // paid ahead): that cobro still belongs in today's "Hechas". Its
-      // amount is what was collected, so it adds the same to the goal and
-      // to `collectedCents`, and its future due date sorts it last.
+      // paid ahead): that cobro still belongs in today's "Hechas". Nothing
+      // was expected, so it adds what was collected to the goal and to
+      // `collectedCents` alike, and its future due date sorts it last.
       if (collectedTodayCents === 0) continue;
 
       candidates.push({
@@ -159,12 +170,13 @@ export function composeRouteDay({
           address: customer?.address ?? "",
           avatarKey: null,
           photo: null,
-          amountCents: collectedTodayCents,
+          amountCents: lastCobroCents(paymentsToday),
           hasMora: false,
           status: "done",
           paidAt: latestPaidAt(paymentsToday)
         },
         dueDate,
+        goalCents: collectedTodayCents,
         collectedTodayCents
       });
       continue;
@@ -193,7 +205,7 @@ export function composeRouteDay({
       address: customer?.address ?? "",
       avatarKey: null,
       photo: null,
-      amountCents,
+      amountCents: collectedTodayCents > 0 ? lastCobroCents(paymentsToday) : amountCents,
       hasMora: moraCents > 0,
       status: collectedTodayCents > 0 ? "done" : isOverdue ? "overdue" : "pending",
       ...(isOverdue ? { overdueDays } : {}),
@@ -202,13 +214,13 @@ export function composeRouteDay({
       ...(!isOverdue && collectedTodayCents === 0 ? { installmentLabel } : {})
     };
 
-    candidates.push({ visit, dueDate, collectedTodayCents });
+    candidates.push({ visit, dueDate, goalCents: amountCents, collectedTodayCents });
   }
 
   candidates.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
 
   const visits = candidates.map((c) => c.visit);
-  const goalCents = visits.reduce((sum, v) => sum + v.amountCents, 0);
+  const goalCents = candidates.reduce((sum, c) => sum + c.goalCents, 0);
   const collectedCents = candidates.reduce((sum, c) => sum + c.collectedTodayCents, 0);
   const clientCount = new Set(visits.map((v) => v.customerId)).size;
   const pendingCount = visits.filter((v) => v.status !== "done").length;

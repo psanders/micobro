@@ -459,6 +459,7 @@ export interface RouteVisit {
   avatarKey: string | null;
   /** Base64 JPEG (no `data:` prefix), or null when the customer has none. */
   photo: string | null;
+  /** What to collect; on a done visit, the amount of its last cobro today. */
   amountCents: number;
   hasMora: boolean;
   status: RouteVisitStatus;
