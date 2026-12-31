@@ -97,3 +97,49 @@ it("keeps mora as its own line after the cuotas, counted from the oldest", () =>
   // Due today is not late: the plan de pagos still shows it as upcoming.
   expect(view.schedule[2]!.status).toBe("upcoming");
 });
+
+describe("a cuota paid in part", () => {
+  const owed = (today: Date, payments: Payment[], over: Partial<Loan> = {}) => {
+    const l = { ...loan, ...over };
+    const view = buildLoanDetailView({
+      loan: l,
+      customerName: "Ana",
+      business: null,
+      payments,
+      today
+    });
+    const day = composeRouteDay({ customers: [customer], loans: [l], payments, today });
+    return { view, lines: view.dueTodayLines.map((x) => x.amountCents / 100), day };
+  };
+
+  it("asks only for what's left of it, like the collect screen", () => {
+    const { lines, day } = owed(new Date(2026, 11, 20, 9), [pay(500, new Date(2026, 11, 18, 10))]);
+
+    expect(lines).toEqual([600]);
+    expect(day.visits[0]!.amountCents).toBe(60000);
+    expect(day.goalCents).toBe(60000);
+  });
+
+  it("takes it off the oldest cuota only, next to later ones", () => {
+    const { lines, day } = owed(new Date(2027, 0, 1, 9), [pay(1600, DEC_20)]);
+
+    expect(lines).toEqual([600, 1100]);
+    expect(day.visits[0]!.amountCents).toBe(170000);
+  });
+
+  it("applies to a cuota paid ahead in part, and to the rounded last one", () => {
+    expect(owed(new Date(2026, 11, 14, 9), [pay(300, new Date(2026, 11, 13, 9))]).lines).toEqual([
+      800
+    ]);
+    // Three cuotas for RD$11,000 don't divide evenly; RD$10,000 is paid.
+    const last = owed(new Date(2027, 1, 1, 9), [pay(10000, DEC_20)], { termCount: 3 });
+    expect(last.lines).toEqual([1000]);
+    expect(last.view.dueTodayCents).toBe(last.view.balanceCents);
+  });
+
+  it("leaves the plan de pagos with full cuotas", () => {
+    const { view } = owed(new Date(2026, 11, 20, 9), [pay(500, new Date(2026, 11, 18, 10))]);
+
+    expect(view.schedule[0]).toMatchObject({ amountCents: 110000, status: "overdue" });
+  });
+});

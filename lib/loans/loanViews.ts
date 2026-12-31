@@ -16,6 +16,7 @@ import {
   coverageByPaymentId,
   coverageLabel,
   coverageLines,
+  currentCuotaRemainingCents,
   mergeCoverages,
   scheduleCents
 } from "./cuotaCoverage";
@@ -219,11 +220,14 @@ export function buildLoanDetailView({
   startOfToday.setHours(0, 0, 0, 0);
 
   const schedule: LoanScheduleItem[] = [];
+  /** Each cuota's bare amount, without the mora `schedule` adds to a late one. */
+  const cuotas: number[] = [];
   let cumulative = 0;
   let moraAttached = false;
   for (let number = 1; number <= loan.termCount; number++) {
     // The last cuota absorbs the rounding remainder (see `lastCuotaCents`).
     const amountCents = number === loan.termCount ? lastCuota : cuota;
+    cuotas.push(amountCents);
     cumulative += amountCents;
     const dueDate = plusDueDates ? plusDueDates[number - 1]! : installmentDueDate(loan, number);
     const status: LoanScheduleItem["status"] =
@@ -238,7 +242,6 @@ export function buildLoanDetailView({
     });
   }
 
-  const overdue = schedule.filter((item) => item.status === "overdue");
   const firstUnpaid = schedule.find((item) => item.status !== "paid") ?? null;
   // What's owed now: every late cuota plus the one falling due today, which
   // isn't late yet but is owed all the same.
@@ -257,17 +260,19 @@ export function buildLoanDetailView({
       amountCents: plus.owedCents
     });
   }
+  // A cuota paid in part asks only for the rest, the same figure the collect
+  // screen offers. Tradicional Plus always collects the full cuota.
+  const cuotaLine = (item: LoanScheduleItem): DueTodayLine => ({
+    kind: "installment",
+    installmentNumber: item.number,
+    dueDate: item.dueDate,
+    amountCents:
+      item.number === firstUnpaid?.number && !plus
+        ? currentCuotaRemainingCents(cuotas, paidCents, Math.max(0, repayCents - paidCents))
+        : cuotas[item.number - 1]!
+  });
   for (const item of dueTodayLines.length > 0 ? [] : owedNow) {
-    dueTodayLines.push({
-      kind: "installment",
-      installmentNumber: item.number,
-      dueDate: item.dueDate,
-      // Report the bare cuota here; mora gets its own line below.
-      amountCents:
-        item.number === overdue[0]?.number && moraCents > 0
-          ? item.amountCents - moraCents
-          : item.amountCents
-    });
+    dueTodayLines.push(cuotaLine(item));
   }
   if (moraCents > 0) {
     dueTodayLines.push({ kind: "mora", moraDays, amountCents: moraCents });
@@ -277,12 +282,7 @@ export function buildLoanDetailView({
   // the next cuota.
   const plusNotDue = plus !== null && !plus.canCollectCuota && plus.owedPenalties === 0;
   if (dueTodayLines.length === 0 && firstUnpaid && !plusNotDue) {
-    dueTodayLines.push({
-      kind: "installment",
-      installmentNumber: firstUnpaid.number,
-      dueDate: firstUnpaid.dueDate,
-      amountCents: firstUnpaid.amountCents
-    });
+    dueTodayLines.push(cuotaLine(firstUnpaid));
   }
 
   return {
