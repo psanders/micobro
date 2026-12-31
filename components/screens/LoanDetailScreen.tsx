@@ -22,6 +22,7 @@ import { Icon } from "../Icon";
 import { useLoanRepo } from "../../lib/repo/RepoProvider";
 import { useAsync } from "../../lib/hooks/useAsync";
 import { formatAmount, formatCurrency } from "../../lib/utils/money";
+import { openCreditCycleAmountLabel } from "../../lib/loans/loanViews";
 import { formatShortDate, isToday } from "../../lib/utils/dates";
 import { frequencyLabels } from "../../lib/loans/labels";
 import { ScreenHeader } from "../ScreenHeader";
@@ -61,22 +62,6 @@ function cycleRowIsSettled(status: OpenCreditCycle["status"]): boolean {
 /** "Ciclo 3 · No pagado" for a cycle whose unpaid interest was added to the balance. */
 function cycleNameLabel(cycle: OpenCreditCycle): string {
   return cycle.status === "skipped" ? `Ciclo ${cycle.index} · No pagado` : `Ciclo ${cycle.index}`;
-}
-
-function cycleAmountLabel(cycle: OpenCreditCycle): string {
-  if (cycle.status === "pending") {
-    return cycle.capitalPaidCents > 0
-      ? `Int: ${formatCurrency(cycle.interestDueCents)} + Cap: ${formatCurrency(cycle.capitalPaidCents)}`
-      : `Int: ${formatCurrency(cycle.interestDueCents)}`;
-  }
-  if (cycle.status === "skipped") {
-    // Say where the money went: it became intereses sumados, not capital.
-    const added = `${formatCurrency(cycle.capitalizedCents)} se sumó al saldo`;
-    return cycle.capitalPaidCents > 0
-      ? `${added} · Abono ${formatCurrency(cycle.capitalPaidCents)}`
-      : added;
-  }
-  return formatCurrency(cycle.paidCents);
 }
 
 /** "5% semanal" — frequencyLabels' nouns ("Semanal") double as the lowercase
@@ -353,7 +338,7 @@ export function LoanDetailScreen({ loanId }: { loanId: string }) {
                         </Text>
                         <View style={styles.ocCycleRight}>
                           <Text style={[styles.ocCycleAmount, !settled && styles.ocCycleTextAmber]}>
-                            {cycleAmountLabel(cycle)}
+                            {openCreditCycleAmountLabel(cycle)}
                           </Text>
                           {settled ? (
                             <Icon name="check" size={16} color="#10B981" />
