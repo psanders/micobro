@@ -47,7 +47,9 @@ installments rather than always returning an empty day:
 - **Amount**: the visit's amount is the loan's "Total a pagar hoy" figure
   (the due cuota, plus any prior overdue cuotas and accrued mora) as
   produced by the existing loan-schedule/mora builders — never
-  recomputed independently.
+  recomputed independently. Once collected today (`done`), it is instead
+  the amount of the loan's last cobro today, every row of that cobro
+  included (mora + cuota).
 - **Ordering**: visits SHALL be ordered by the earliest unpaid due date
   ascending, so the most-overdue visit is first and today's-due visits
   follow the overdue ones.
@@ -75,6 +77,13 @@ installments rather than always returning an empty day:
 - **WHEN** a visit has status done
 - **THEN** its row renders the green background/check treatment with "Cobrado" and the collection time
 
+#### Scenario: Done visit shows the last cobro
+
+- **WHEN** a loan with RD$500 of interest due today is collected twice, RD$500
+  and later RD$2,000
+- **THEN** its row under Hechas shows RD$2,000, `goalCents` counts RD$500 and
+  `collectedCents` counts RD$2,500
+
 #### Scenario: Real day composed from due/overdue installments
 
 - **WHEN** Ruta loads on the real client and an active loan's earliest
@@ -91,7 +100,7 @@ installments rather than always returning an empty day:
 ### Requirement: Route day aggregates
 
 The route day SHALL report `goalCents` (the sum of every visit's expected
-amount), `collectedCents` (the sum of today's actual payments against the
+amount, even once the visit is `done` for a different one), `collectedCents` (the sum of today's actual payments against the
 loans on the route — not the expected amount, so short/partial payments
 are reflected honestly), `clientCount` (the number of distinct customers
 across the day's visits), and `pendingCount` (the number of visits not yet
@@ -110,10 +119,10 @@ same fields.
 
 The real client SHALL add one `done` visit for every active loan whose next
 payment — evaluated before any payment made today — is due after today, but
-that has one or more payments recorded today. Its amount SHALL be the sum of
-that loan's payments today, its detail line SHALL show the latest such
-payment's time. It SHALL count toward
-`goalCents`, `collectedCents` and `clientCount` like any other visit, never
+that has one or more payments recorded today. Its amount SHALL be that of
+the loan's last cobro today, and its detail line SHALL show that cobro's
+time. It SHALL count toward `clientCount` like any other visit, add the sum
+of the loan's payments today to both `goalCents` and `collectedCents`, never
 toward `pendingCount`, and SHALL sort after every due or overdue visit.
 
 #### Scenario: Crédito abierto interest paid early
