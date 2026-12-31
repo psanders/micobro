@@ -18,7 +18,7 @@ import { TAB_HEADERS } from "./sheetHeaders";
 import { getSheetId } from "./config";
 import { ensureClientesLayout } from "./clientesLayout";
 import { ensurePenaltyHeader } from "./prestamosLayout";
-import { ensurePagosLayout } from "./pagosLayout";
+import { ensureAppliedToColumn, ensurePagosLayout } from "./pagosLayout";
 import { ensureSheetSpanishValues } from "./sheetValuesLayout";
 import {
   FREQUENCY_CODES,
@@ -55,7 +55,7 @@ export const LAST_PUSHED_AT_KEY = "lastPushedAt";
 export const ENTITY_RANGES: Record<string, string> = {
   customer: "Clientes!A:G",
   loan: "Préstamos!A:Q",
-  payment: "Pagos!A:H",
+  payment: "Pagos!A:I",
   visit: "Visitas!A:H",
   cashClose: "Cierres!A:E",
   // Push-only for now. Sheets connected before photos shipped get the tab
@@ -107,7 +107,7 @@ function loanRowValues(payload: Record<string, unknown>): (string | number | nul
 }
 
 // Column order mirrors the `payments` table in lib/db/schema.ts, with Tipo
-// appended in H. A payload queued before `tipo` existed carries its kind in
+// appended in H and Aplicado a in I. A payload queued before `tipo` existed carries its kind in
 // `notes` ("mora"/"penalidad"): it's written to H, and F is left blank.
 function paymentRowValues(payload: Record<string, unknown>): (string | number | null)[] {
   const notes = (payload.notes as string | null | undefined) ?? null;
@@ -121,7 +121,8 @@ function paymentRowValues(payload: Record<string, unknown>): (string | number | 
     toSheetCode(PAYMENT_METHOD_CODES, payload.method as PaymentMethod | null) ?? "",
     legacy ? "" : (notes ?? ""),
     payload.createdAt as string,
-    tipo
+    tipo,
+    (payload.appliedTo as string | null | undefined) ?? ""
   ];
 }
 
@@ -273,9 +274,10 @@ export async function pushPendingMutations(
   // Customer rows are only written once the Sheet's Clientes tab is known to
   // be in the Cédula layout; until then they stay queued, untouched.
   const customersReady = await ensureClientesLayout(db, sheetId);
-  // Payment rows wait for the Pagos tab's Tipo column the same way; until
+  // Payment rows wait for the Pagos tab's Tipo and Aplicado a columns; until
   // then they stay queued (an older layout has no H for their kind).
-  const paymentsReady = await ensurePagosLayout(db, sheetId);
+  const paymentsReady =
+    (await ensurePagosLayout(db, sheetId)) && (await ensureAppliedToColumn(db, sheetId));
   // Labels the appended Penalidad column on older Sheets; rows don't wait on it.
   await ensurePenaltyHeader(db, sheetId);
   // Moves existing rows' English enum cells to Spanish codes, once; rows don't wait on it.

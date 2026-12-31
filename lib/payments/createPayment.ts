@@ -30,6 +30,7 @@ export function createCreatePayment({ db }: CreatePaymentDeps) {
       method: params.method ?? null,
       notes: params.notes ?? null,
       tipo: params.tipo ?? "cuota",
+      appliedTo: params.appliedTo ?? null,
       createdAt: now
     };
 

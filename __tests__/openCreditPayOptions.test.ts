@@ -56,26 +56,38 @@ const resolve = (payments: Payment[], today = TODAY, loan = baseLoan()) =>
   resolveOpenCreditPayOptions(openCreditState(loan, payments, today));
 
 describe("resolveOpenCreditPayOptions — interest not yet covered", () => {
-  it("offers both interest options and locks Solo capital", () => {
+  it("offers the interest options and Solo abono before the due date", () => {
     const view = resolve([]);
     expect(view.interestCovered).toBe(false);
     expect(view.interestEnabled).toBe(true);
     expect(view.interestCapitalEnabled).toBe(true);
-    expect(view.capitalEnabled).toBe(false);
+    expect(view.capitalEnabled).toBe(true);
   });
 
-  it("defaults to Solo interés", () => {
-    expect(resolve([]).defaultOption).toBe("interest");
+  it("selects nothing before the due date: it may be interest or an abono", () => {
+    expect(resolve([]).defaultOption).toBeNull();
+  });
+
+  it("locks Solo abono and defaults to Solo interés from the due date", () => {
+    const due = new Date("2026-07-16T00:00:00");
+    // Still locked inside the 5 grace days: grace doesn't decide this.
+    for (const today of [due, new Date("2026-07-18T00:00:00")]) {
+      const view = resolve([], today);
+      expect(view.capitalEnabled).toBe(false);
+      expect(view.defaultOption).toBe("interest");
+    }
   });
 
   it("reports the cycle's full interest as collectible", () => {
     expect(resolve([]).dueInterestCents).toBe(100000); // RD$1,000
   });
 
-  it("keeps Solo capital locked while the interest is only partly covered", () => {
-    // RD$400 of the RD$1,000 due — a "capital" payment here would really pay
-    // the RD$600 remainder first, so the option must stay shut.
-    const view = resolve([payment(40000, new Date("2026-07-01T00:00:00"))]);
+  it("keeps Solo abono locked on the due date while the interest is only partly covered", () => {
+    // RD$400 of the RD$1,000 due: the RD$600 remainder comes first.
+    const view = resolve(
+      [payment(40000, new Date("2026-07-01T00:00:00"))],
+      new Date("2026-07-16T00:00:00")
+    );
     expect(view.interestCovered).toBe(false);
     expect(view.capitalEnabled).toBe(false);
     expect(view.interestEnabled).toBe(true);
@@ -137,7 +149,7 @@ describe("resolveOpenCreditPayOptions — interest covered", () => {
 });
 
 describe("resolveOpenCreditPayOptions — cycle rollover", () => {
-  it("re-arms the interest options once the next cycle opens", () => {
+  it("keeps Solo abono open in the next cycle, until its due date", () => {
     // Interest covered in cycle 1, then we move into cycle 2 (Aug 1).
     const view = resolve(
       [payment(100000, new Date("2026-07-01T00:00:00"))],
@@ -146,8 +158,8 @@ describe("resolveOpenCreditPayOptions — cycle rollover", () => {
     expect(view.interestCovered).toBe(false);
     expect(view.interestEnabled).toBe(true);
     expect(view.interestCapitalEnabled).toBe(true);
-    expect(view.capitalEnabled).toBe(false);
-    expect(view.defaultOption).toBe("interest");
+    expect(view.capitalEnabled).toBe(true);
+    expect(view.defaultOption).toBeNull();
   });
 });
 
@@ -193,12 +205,12 @@ describe("Ponerse al día (catch up)", () => {
     expect(view.dueInterestCents).toBe(121000);
   });
 
-  it("is not offered when nothing was added — Solo interés stays the default", () => {
+  it("is not offered when nothing was added", () => {
     const view = resolveOpenCreditPayOptions(openCreditState(baseLoan(), [], TODAY));
 
     expect(view.catchUpEnabled).toBe(false);
     expect(view.catchUpCents).toBe(0);
-    expect(view.defaultOption).toBe("interest");
+    expect(view.defaultOption).toBeNull();
   });
 
   it("after paying the cycle's interest it is just the intereses sumados", () => {

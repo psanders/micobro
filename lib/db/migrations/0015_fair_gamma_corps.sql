@@ -1,0 +1,1 @@
+ALTER TABLE `payments` ADD `applied_to` text;

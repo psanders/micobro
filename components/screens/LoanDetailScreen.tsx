@@ -71,7 +71,10 @@ function cycleAmountLabel(cycle: OpenCreditCycle): string {
   }
   if (cycle.status === "skipped") {
     // Say where the money went: it became intereses sumados, not capital.
-    return `${formatCurrency(cycle.capitalizedCents)} se sumó al saldo`;
+    const added = `${formatCurrency(cycle.capitalizedCents)} se sumó al saldo`;
+    return cycle.capitalPaidCents > 0
+      ? `${added} · Abono ${formatCurrency(cycle.capitalPaidCents)}`
+      : added;
   }
   return formatCurrency(cycle.paidCents);
 }

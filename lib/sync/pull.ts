@@ -25,7 +25,7 @@ import { readRange, readRanges, updateRow } from "./sheetsClient";
 import { getSheetId } from "./config";
 import { ENTITY_RANGES } from "./push";
 import { isClientesLayoutReady } from "./clientesLayout";
-import { PAGOS_ADOPT_TIPO_KEY, isPagosLayoutReady } from "./pagosLayout";
+import { PAGOS_ADOPT_TIPO_KEY, isAppliedToColumnReady, isPagosLayoutReady } from "./pagosLayout";
 import { buildPullPlan, countDeletions, guardKey, needsDeletionConfirmation } from "./pullPlan";
 import { applyPullPlanTo, createSqlPullStore } from "./applyPullPlan";
 import { createExpoSqlExecutor } from "../db/sqlExecutor";
@@ -206,9 +206,10 @@ export async function pullEntities(
   // the Cédula layout (push confirms it) — read in the old layout, Teléfono
   // would land in cedula and Dirección in phone.
   const customersReady = await isClientesLayoutReady(db);
-  // Payment rows likewise wait for the Pagos tab's Tipo column (push
-  // confirms it): read before it, every mora and penalty would be a cuota.
-  const paymentsReady = await isPagosLayoutReady(db);
+  // Payment rows likewise wait for the Pagos tab's Tipo and Aplicado a
+  // columns (push confirms them): read before, every mora and penalty would
+  // be a cuota, and I could hold the lender's own notes.
+  const paymentsReady = (await isPagosLayoutReady(db)) && (await isAppliedToColumnReady(db));
   const adoptRows = await db.select().from(syncMeta).where(eq(syncMeta.key, PAGOS_ADOPT_TIPO_KEY));
   const adoptPaymentTipo = paymentsReady && adoptRows.length > 0;
   // The original four tabs whole, as one batch.

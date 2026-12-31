@@ -71,6 +71,9 @@ export function createRestoreBackup({
       const queuedAt = Math.floor(now().getTime() / 1000);
       driver.run("BEGIN");
       try {
+        const abonoIds = driver
+          .all<{ id: string }>("SELECT id FROM main.payments WHERE applied_to = 'capital'")
+          .map((row) => row.id);
         driver.run("DELETE FROM main.pending_mutations");
         for (const { table } of [...RESTORED_TABLES].reverse()) {
           driver.run(`DELETE FROM main.${table}`);
@@ -88,6 +91,14 @@ export function createRestoreBackup({
             // `legacyPaymentKind`), before the rows are re-pushed below.
             driver.run(
               "UPDATE main.payments SET tipo = notes, notes = NULL WHERE notes IN ('mora','penalidad')"
+            );
+          }
+          if (table === "payments" && !fromBackup.has("applied_to") && abonoIds.length > 0) {
+            // A backup from before `applied_to` can't say which payments were
+            // abonos: keep this phone's marks, or the re-push below would
+            // turn them into interest here and on the Sheet.
+            driver.run(
+              `UPDATE main.payments SET applied_to = 'capital' WHERE id IN (${abonoIds.map(quote).join(", ")})`
             );
           }
           driver.run(

@@ -86,7 +86,7 @@ describe("SyncProvider — Tipo notice", () => {
     );
     expect(notice).toBeDefined();
     expect(notice![1]).toBe(
-      'Tu hoja ahora guarda el tipo de cada pago en la columna "Tipo". Si otro teléfono usa esta misma hoja, actualízalo a la última versión de Micobro antes de cobrar con él. Hasta entonces puede leer mal las moras y penalidades.'
+      'Tu hoja ahora guarda el tipo de cada pago en la columna "Tipo" y los abonos directos al capital en "Aplicado a". Si otro teléfono usa esta misma hoja, actualízalo a la última versión de Micobro antes de cobrar con él. Hasta entonces puede leer mal las moras, las penalidades y los abonos.'
     );
     const buttons = notice![2] as AlertButton[];
     expect(buttons.map((b) => b.text)).toEqual(["Entendido"]);

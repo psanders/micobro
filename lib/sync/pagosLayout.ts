@@ -15,7 +15,12 @@
  */
 import { eq } from "drizzle-orm";
 import { syncMeta } from "../db/schema";
-import { ensureColumnProtection, readRange, writeCells } from "./sheetsClient";
+import {
+  ensureColumnProtection,
+  insertColumnWithHeader,
+  readRange,
+  writeCells
+} from "./sheetsClient";
 import { TAB_HEADERS } from "./sheetHeaders";
 import { legacyPaymentKind } from "../payments/paymentNotes";
 import { logger } from "../logger";
@@ -28,11 +33,14 @@ export const PAGOS_TIPO_NOTICE_KEY = "pagosTipoNotice";
 export const PAGOS_ADOPT_TIPO_KEY = "pagosAdoptTipo";
 export const TIPO_PROTECTION_DESCRIPTION = "micobro:protected:tipo";
 
+export const APPLIED_TO_COLUMN_KEY = "pagosAppliedToColumn";
 const PAGOS_LAYOUT_VERSION = "1";
 const PAGOS_TAB = "Pagos";
 const NOTES_INDEX = 5;
 const TIPO_INDEX = 7;
 const TIPO_HEADER = TAB_HEADERS.payment[TIPO_INDEX]!;
+const APPLIED_TO_INDEX = 8;
+const APPLIED_TO_HEADER = TAB_HEADERS.payment[APPLIED_TO_INDEX]!;
 
 async function readMeta(db: Database, key: string): Promise<string | null> {
   const rows = await db.select().from(syncMeta).where(eq(syncMeta.key, key));
@@ -107,6 +115,39 @@ export async function ensurePagosLayout(db: Database, sheetId: string): Promise<
   }
 
   await writeMeta(db, PAGOS_LAYOUT_KEY, PAGOS_LAYOUT_VERSION);
+  return true;
+}
+
+/** True once this device has confirmed that Pagos!I is the app's "Aplicado a". */
+export async function isAppliedToColumnReady(db: Database): Promise<boolean> {
+  return (await readMeta(db, APPLIED_TO_COLUMN_KEY)) === "1";
+}
+
+/**
+ * Confirms (and if needed, adds) the "Aplicado a" column (Pagos!I) on a Sheet
+ * made before it existed. It is inserted, never just labeled, so anything the
+ * lender keeps in I moves to J untouched. Payment pushes and the Pagos pull
+ * wait for it: before it, I may hold the lender's own notes. Returns false
+ * instead of throwing, like `ensurePagosLayout`, and is retried next push.
+ */
+export async function ensureAppliedToColumn(db: Database, sheetId: string): Promise<boolean> {
+  if (await isAppliedToColumnReady(db)) return true;
+  try {
+    const rows = await readRange(sheetId, `${PAGOS_TAB}!A1:I`);
+    if ((rows[0]?.[APPLIED_TO_INDEX] ?? "").trim() !== APPLIED_TO_HEADER) {
+      await insertColumnWithHeader(sheetId, PAGOS_TAB, APPLIED_TO_INDEX, APPLIED_TO_HEADER);
+      // A phone on an older build counts an abono as interest first.
+      const hasData = rows.slice(1).some((row) => row.some((value) => value?.trim()));
+      if (hasData) await writeMeta(db, PAGOS_TIPO_NOTICE_KEY, "pending");
+      logger.info("added the Pagos Aplicado a column", { sheetId });
+    }
+  } catch (err) {
+    logger.warn("could not confirm the Pagos Aplicado a column, holding payment sync", {
+      error: String(err)
+    });
+    return false;
+  }
+  await writeMeta(db, APPLIED_TO_COLUMN_KEY, "1");
   return true;
 }
 

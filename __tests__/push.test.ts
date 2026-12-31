@@ -22,7 +22,8 @@ jest.mock("../lib/sync/clientesLayout", () => ({
 }));
 
 jest.mock("../lib/sync/pagosLayout", () => ({
-  ensurePagosLayout: jest.fn().mockResolvedValue(true)
+  ensurePagosLayout: jest.fn().mockResolvedValue(true),
+  ensureAppliedToColumn: jest.fn().mockResolvedValue(true)
 }));
 
 jest.mock("../lib/sync/prestamosLayout", () => ({
@@ -665,7 +666,7 @@ describe("pushPendingMutations", () => {
     const result = await pushPendingMutations(db);
 
     // Assert
-    expect(appendRowMock).toHaveBeenCalledWith("sheet-1", "Pagos!A:H", [
+    expect(appendRowMock).toHaveBeenCalledWith("sheet-1", "Pagos!A:I", [
       "payment-1",
       "loan-1",
       25000,
@@ -673,7 +674,8 @@ describe("pushPendingMutations", () => {
       "",
       "",
       "2026-01-08T00:00:00.000Z",
-      "cuota"
+      "cuota",
+      ""
     ]);
     expect(result).toEqual({ pushed: 1, failed: 0 });
   });
